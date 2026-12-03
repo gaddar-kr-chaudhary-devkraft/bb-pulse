@@ -11,12 +11,13 @@ from app.core import llm
 from app.core.config import get_settings
 from app.models.schemas import Finding, SubagentState, ToolCallRecord
 from app.services.run_context import RunContext
+from app.services.kb.kb_service import KBService, get_kb_service
 from app.services.tools.fetch import FetchError, fetch_url
 from app.services.tools.search import web_search
 
-from .prompts import SUBAGENT_SYSTEM, SUBAGENT_TOOLS, today
+from .prompts import SUBAGENT_SYSTEM, subagent_knowledge_section, subagent_tools, today
 
-BUDGETED_TOOLS = {"web_search", "fetch_url"}
+BUDGETED_TOOLS = {"web_search", "fetch_url", "search_knowledge_base"}
 
 
 def _args(raw: str) -> dict:
@@ -34,6 +35,10 @@ class Subagent:
         self.reasoning_effort = reasoning_effort
         self.settings = get_settings()
         self.used = 0
+        run = ctx.run
+        self.kb_id = run.knowledge_base_id
+        self.tools = subagent_tools(bool(self.kb_id), run.use_web)
+        self.tool_names = {t["function"]["name"] for t in self.tools}
 
     # ------------------------------------------------------------------ tools
     async def _search(self, query: str) -> str:
@@ -67,11 +72,37 @@ class Subagent:
         trunc = " (truncated)" if page["truncated"] else ""
         return f"[{src.id}] {page['title']}\n{page['url']}\n\nPage text{trunc}:\n{page['text']}"
 
+    async def _kb_search(self, query: str) -> str:
+        rec = self._start_record("kb", query)
+        if not self.kb_id:
+            return self._fail_record(rec, "no knowledge base attached to this run")
+        try:
+            hits = get_kb_service().search(self.kb_id, query, k=6)
+        except KeyError:
+            return self._fail_record(rec, "knowledge base no longer exists")
+        kb_name = self.ctx.run.knowledge_base_name or "knowledge base"
+        lines = []
+        for h in hits:
+            src = self.ctx.add_source(
+                KBService.chunk_url(self.kb_id, h.doc_id, h.chunk_index),
+                f"{h.doc_name} · passage {h.chunk_index + 1}/{h.chunk_total}",
+                h.text[:500], self.agent,
+            )
+            src.domain = f"kb · {kb_name}"
+            src.read_in_full = True
+            lines.append(f"[{src.id}] {h.doc_name} — passage {h.chunk_index + 1}/{h.chunk_total} (score {h.score})\n{h.text}")
+        self._ok_record(rec, results=len(hits))
+        if not lines:
+            return (f"No knowledge-base passages matched '{query}'. Try different keywords, synonyms, "
+                    "or names that appear in the documents.")
+        return f"Knowledge-base results for '{query}':\n\n" + "\n\n---\n\n".join(lines)
+
     def _start_record(self, kind: str, label: str) -> ToolCallRecord:
         rec = ToolCallRecord(id=uuid.uuid4().hex[:8], kind=kind, label=label[:300], started_t=self.ctx.elapsed())
         self.state.tool_calls.append(rec)
         self.ctx.run.tool_calls += 1
-        self.ctx.emit("tool_start", self.agent, f"{'web_search' if kind == 'search' else 'fetch_url'} {label[:200]}", kind=kind)
+        tool = {"search": "web_search", "fetch": "fetch_url", "kb": "search_knowledge_base"}[kind]
+        self.ctx.emit("tool_start", self.agent, f"{tool} {label[:200]}", kind=kind)
         return rec
 
     def _ok_record(self, rec: ToolCallRecord, results: int | None = None) -> None:
@@ -91,6 +122,10 @@ class Subagent:
         return f"ERROR: {msg}. Adapt: try a different source or rely on snippets."
 
     async def _dispatch(self, name: str, args: dict) -> str:
+        if name not in self.tool_names:
+            return f"Tool '{name}' is not available in this run. Available: {', '.join(sorted(self.tool_names))}."
+        if name == "search_knowledge_base":
+            return await self._kb_search(str(args.get("query", "")).strip() or self.state.objective[:80])
         if name == "web_search":
             return await self._search(str(args.get("query", "")).strip() or self.state.objective[:80])
         if name == "fetch_url":
@@ -114,6 +149,9 @@ class Subagent:
             today=today(), query=self.ctx.run.query, task_id=st.task_id, objective=st.objective,
             output_format=st.output_format, tool_guidance=st.tool_guidance, boundaries=st.boundaries,
             max_tool_calls=st.max_tool_calls,
+            tool_names=", ".join(n for n in ("search_knowledge_base", "web_search", "fetch_url") if n in self.tool_names),
+            knowledge_section=subagent_knowledge_section(self.ctx.run.knowledge_base_name if self.kb_id else None,
+                                                         self.ctx.run.use_web),
         )
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system},
@@ -128,7 +166,7 @@ class Subagent:
                     budget_hit = True
                 msg = await llm.chat(
                     self.ctx, self.agent, self.settings.worker_model, messages,
-                    tools=SUBAGENT_TOOLS,
+                    tools=self.tools,
                     tool_choice={"type": "function", "function": {"name": "complete_task"}} if force_finish else "auto",
                     reasoning_effort=self.reasoning_effort,
                     max_completion_tokens=12000,
@@ -174,7 +212,7 @@ class Subagent:
                 msg = await llm.chat(
                     self.ctx, self.agent, self.settings.worker_model,
                     messages + [{"role": "user", "content": "Finish now: call complete_task."}],
-                    tools=SUBAGENT_TOOLS,
+                    tools=self.tools,
                     tool_choice={"type": "function", "function": {"name": "complete_task"}},
                     reasoning_effort="low", max_completion_tokens=8000,
                 )

@@ -46,6 +46,7 @@ class CitationAgent:
             )
             cited = (msg.content or "").strip()
             cited = re.sub(r"^```(?:markdown)?\s*|\s*```$", "", cited)
+            cited = re.sub(r"^\s*REPORT:\s*", "", cited)  # model sometimes echoes the prompt label
             # Guard against the agent truncating / rewriting the report.
             if len(_MARKER.sub("", cited)) < 0.8 * len(draft):
                 ctx.emit("note", self.agent, "citation output looked truncated; keeping uncited draft")

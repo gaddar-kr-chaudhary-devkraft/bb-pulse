@@ -1,4 +1,4 @@
-# RTPM Research — multi-agent research system
+# Multi Agent Research System
 
 An implementation of the orchestrator-worker architecture described in Anthropic's
 [How we built our multi-agent research system](https://www.anthropic.com/research/multi-agent-research-system),
@@ -79,3 +79,62 @@ cd fe && npm run build
 
 Configure models and search in `.env` (see `be/.env.example`): `LEAD_MODEL`, `WORKER_MODEL`, `CITATION_MODEL`,
 `SEARCH_MODEL`, `SEARCH_PROVIDER=azure|ddgs`.
+
+## Knowledge base (optional context)
+
+Attach your own documents to a run as private context. It's optional, and the default is web-only research.
+
+- **Manage** knowledge bases from the composer ("Knowledge base → Manage"): create one, then drag in PDF, DOCX,
+  Markdown, TXT, CSV, JSON or HTML files (up to 15 MB each), or paste text. "Test retrieval" previews what agents will find.
+- **Attach** one to a run with the composer dropdown. "Also search the web" can be turned off for
+  knowledge-base-only research.
+- **How agents use it:** the lead agent's prompt lists the knowledge base's name, description and documents, and
+  it's told to say in each brief whether to use the knowledge base, the web, or both. Subagents get a dedicated
+  `search_knowledge_base` tool (BM25 keyword retrieval over ~1,200-character passages; no embeddings needed). Passages
+  become citable sources, so the CitationAgent attributes claims to your documents. Citation links open the passage text.
+- Storage: `be/data/kb/<kb_id>/` (kb.json plus docs/*.json), which is git-ignored.
+
+| Method | Path | |
+|---|---|---|
+| GET / POST | `/api/kb` | list / create `{name, description}` |
+| GET / DELETE | `/api/kb/{id}` | |
+| POST | `/api/kb/{id}/documents` | multipart `files` upload |
+| POST | `/api/kb/{id}/text` | `{title, text}` |
+| DELETE | `/api/kb/{id}/documents/{doc_id}` | |
+| POST | `/api/kb/{id}/search` | `{query, k}` retrieval preview |
+| GET | `/api/kb/{id}/documents/{doc_id}/chunks/{n}` | passage text (citation target) |
+
+`POST /api/runs` also accepts `knowledge_base_id` (optional) and `use_web` (default `true`).
+
+## Evals
+
+Following the article's advice — start small with ~20 realistic queries, grade **outcomes** (not the exact path)
+with a single LLM-as-judge call, and track scores across changes — the **Evals** tab (sidebar → Evals) lets you
+regression-test the whole system.
+
+- **Suites & cases.** A suite is a list of cases: a research question, an effort level, an optional knowledge base,
+  and optionally a **reference answer** and **required facts** (one per line). "Create starter suite" adds five
+  example cases (facts are time-sensitive, so review them). Cases can be imported from past runs.
+- **Eval runs.** Each case runs the real pipeline (lead → subagents → citations), 1–4 cases in parallel, with an
+  optional effort override and label (e.g. "lead prompt v2"). The judge then scores the report on the five rubric
+  criteria, plus `reference_match` against the gold answer and a found/missing check on each required fact.
+  A case **passes** when the judge passes it and at least 75% of required facts are found.
+- **Results.** Pass rate, average score, fact recall, reference match, tokens and time per case, with deltas against
+  the previous completed run; a rubric breakdown with the previous run marked; a score trend chart across runs;
+  and per-case details linking to the underlying research run. Eval runs are hidden from "Recent runs".
+- Storage: `be/data/evals/suites/*.json` and `be/data/evals/runs/*.json` (git-ignored). Restarting the server marks
+  in-flight eval runs as interrupted.
+
+| Method | Path | |
+|---|---|---|
+| GET / POST | `/api/evals/suites` | list / create `{name, description}` |
+| POST | `/api/evals/suites/starter` | create the starter suite |
+| GET / PATCH / DELETE | `/api/evals/suites/{id}` | |
+| POST | `/api/evals/suites/{id}/cases` | add case `{query, effort, knowledge_base_id, use_web, reference_answer, must_include[], tags[]}` |
+| PUT / DELETE | `/api/evals/suites/{id}/cases/{case_id}` | |
+| POST | `/api/evals/suites/{id}/run` | `{label, concurrency (1–4), effort_override, case_ids}` |
+| GET | `/api/evals/runs?suite_id=` | eval run history |
+| GET / DELETE | `/api/evals/runs/{id}` | results, summary, previous-run comparison |
+| POST | `/api/evals/runs/{id}/cancel` | cancels the eval and its in-flight research runs |
+
+`GET /api/runs` excludes eval-generated runs unless `?include_evals=true`.

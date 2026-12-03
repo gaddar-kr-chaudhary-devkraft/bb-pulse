@@ -46,7 +46,7 @@ class Event(BaseModel):
 
 class ToolCallRecord(BaseModel):
     id: str
-    kind: Literal["search", "fetch"]
+    kind: Literal["search", "fetch", "kb"]
     label: str
     status: Literal["running", "ok", "error"] = "running"
     started_t: float = 0.0
@@ -108,6 +108,9 @@ class Evaluation(BaseModel):
     overall: float = 0.0
     passed: bool = False
     notes: str = ""
+    reference_match: Optional[float] = None          # only when a reference answer was supplied
+    facts: dict[str, bool] = Field(default_factory=dict)  # required fact -> covered?
+    fact_recall: Optional[float] = None
 
 
 class Run(BaseModel):
@@ -121,6 +124,14 @@ class Run(BaseModel):
     lead_model: str
     worker_model: str
     search_provider: str
+
+    # Optional knowledge base attached as context
+    knowledge_base_id: Optional[str] = None
+    knowledge_base_name: Optional[str] = None
+    use_web: bool = True
+
+    origin: str = "user"                 # "user" | "eval"
+    eval_run_id: Optional[str] = None
 
     created_at: float
     started_at: Optional[float] = None

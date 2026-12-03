@@ -37,3 +37,26 @@ export const CATEGORY_META: Record<string, { label: string; color: string; bg: s
 export function categoryMeta(c: string) {
   return CATEGORY_META[c] ?? CATEGORY_META.general;
 }
+
+export function relTime(epochSec: number): string {
+  const d = Date.now() / 1000 - epochSec;
+  if (d < 45) return "just now";
+  if (d < 3600) return `${Math.round(d / 60)}m ago`;
+  if (d < 86400) return `${Math.round(d / 3600)}h ago`;
+  if (d < 86400 * 7) return `${Math.round(d / 86400)}d ago`;
+  return new Date(epochSec * 1000).toLocaleDateString();
+}
+
+export function dayBucket(epochSec: number): "Today" | "Yesterday" | "This week" | "Earlier" {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const t = epochSec * 1000;
+  if (t >= start.getTime()) return "Today";
+  if (t >= start.getTime() - 86400000) return "Yesterday";
+  if (t >= start.getTime() - 6 * 86400000) return "This week";
+  return "Earlier";
+}
+
+export function slugify(s: string): string {
+  return s.toLowerCase().replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "-").slice(0, 80);
+}

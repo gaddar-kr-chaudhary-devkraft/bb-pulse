@@ -11,7 +11,9 @@ from app.core.config import get_settings
 from app.models.schemas import Phase, Plan, SubagentState
 from app.services.run_context import RunContext
 
-from .prompts import CATEGORIES, EFFORT_PROFILES, LEAD_SYSTEM, LEAD_TOOLS, SYNTHESIS_SYSTEM, today
+from app.services.kb.kb_service import get_kb_service
+
+from .prompts import CATEGORIES, EFFORT_PROFILES, LEAD_SYSTEM, LEAD_TOOLS, SYNTHESIS_SYSTEM, lead_knowledge_section, today
 from .subagent import Subagent
 
 
@@ -35,6 +37,7 @@ class LeadAgent:
         system = LEAD_SYSTEM.format(
             today=today(), effort_guidance=p["guidance"], max_subagents=p["max_subagents"],
             max_batches=p["max_batches"], max_tool_calls=p["max_tool_calls"],
+            knowledge_section=self._knowledge_section(),
         )
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system},
@@ -74,10 +77,21 @@ class LeadAgent:
             await self._run_batch([{
                 "task_id": "general-research", "category": "general", "objective": run.query,
                 "output_format": "Dense summary plus specific findings with source ids.",
-                "tool_guidance": "Start with broad searches, then read primary sources.",
+                "tool_guidance": ("Search the knowledge base first, then " if run.knowledge_base_id else "")
+                                 + ("start with broad web searches, then read primary sources." if run.use_web else "use only the knowledge base."),
                 "boundaries": "None.", "max_tool_calls": min(10, p["max_tool_calls"]),
             }])
         self.ctx.emit("agent_end", self.agent, f"research loop finished · batches={run.batches}")
+
+    def _knowledge_section(self) -> str:
+        run = self.ctx.run
+        if not run.knowledge_base_id:
+            return ""
+        kb = get_kb_service().get(run.knowledge_base_id)
+        if not kb:
+            return ""
+        docs = [f"{d.name} ({d.kind}, {d.chars:,} chars)" for d in kb.documents]
+        return lead_knowledge_section(kb.name, kb.description, docs, run.use_web)
 
     async def _dispatch(self, name: str, args: dict) -> str:
         run = self.ctx.run

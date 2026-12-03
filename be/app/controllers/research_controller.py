@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -18,6 +19,8 @@ router = APIRouter(prefix="/api", tags=["research"])
 class CreateRunRequest(BaseModel):
     query: str = Field(min_length=3, max_length=2000)
     effort: Effort = Effort.auto
+    knowledge_base_id: Optional[str] = Field(default=None, description="Optional knowledge base to use as context")
+    use_web: bool = Field(default=True, description="When a knowledge base is attached, also allow web search")
 
 
 @router.get("/config")
@@ -29,13 +32,19 @@ def config():
 
 @router.post("/runs", response_model=run_view.RunDetailView, status_code=201)
 async def create_run(body: CreateRunRequest, svc: ResearchService = Depends(get_research_service)):
-    run = svc.start(body.query, body.effort)
+    try:
+        run = svc.start(body.query, body.effort, body.knowledge_base_id, body.use_web)
+    except KeyError:
+        raise HTTPException(404, "knowledge base not found")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     return run_view.detail(run)
 
 
 @router.get("/runs", response_model=list[run_view.RunSummaryView])
-def list_runs(svc: ResearchService = Depends(get_research_service)):
-    return [run_view.summary(r) for r in svc.list()]
+def list_runs(include_evals: bool = False, svc: ResearchService = Depends(get_research_service)):
+    """Eval-generated runs are hidden from the recent-runs list unless include_evals=true."""
+    return [run_view.summary(r) for r in svc.list() if include_evals or r.origin != "eval"]
 
 
 def _get_or_404(svc: ResearchService, run_id: str):

@@ -87,7 +87,7 @@ Hard limits: at most {max_subagents} subagents per batch, at most {max_batches} 
 {max_tool_calls} tool calls per subagent. Do not over-invest in simple queries — spawning many agents for a simple
 fact is a known failure mode.
 </effort_budget>
-
+{knowledge_section}
 <source_quality>
 Tell subagents to prefer primary, authoritative and recent sources (official documentation, vendor pricing pages,
 regulators, standards bodies, peer-reviewed papers, company filings) and to be sceptical of SEO content farms,
@@ -183,8 +183,10 @@ Objective: {objective}
 Output format: {output_format}
 Tool guidance: {tool_guidance}
 Boundaries / out of scope: {boundaries}
-Tool-call budget: {max_tool_calls} calls of web_search + fetch_url combined.
+Tool-call budget: {max_tool_calls} tool calls in total (think and complete_task are free).
+Available research tools: {tool_names}
 </brief>
+{knowledge_section}
 
 <research_process>
 1. PLAN first with `think`: what does a complete answer need, which sources are best, how many calls is this worth
@@ -273,6 +275,75 @@ SUBAGENT_TOOLS = [
 ]
 
 
+KB_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "search_knowledge_base",
+        "description": "Search the user's private knowledge base (their uploaded documents) with keyword retrieval. "
+                       "Returns the most relevant passages with source ids (S#). Use specific keywords, names, product "
+                       "terms and numbers; rephrase with synonyms if results are weak. Prefer this over web search for "
+                       "anything about the user's own organisation, products, data or documents.",
+        "parameters": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "Keywords to search for"}},
+            "required": ["query"],
+        },
+    },
+}
+
+
+def subagent_tools(has_kb: bool, use_web: bool) -> list[dict]:
+    """Tool set depends on the run: web tools, knowledge-base tool, or both."""
+    web = [t for t in SUBAGENT_TOOLS if t["function"]["name"] in ("web_search", "fetch_url")]
+    rest = [t for t in SUBAGENT_TOOLS if t["function"]["name"] in ("think", "complete_task")]
+    tools = (web if use_web else []) + ([KB_TOOL] if has_kb else [])
+    return tools + rest
+
+
+def lead_knowledge_section(kb_name: str | None, kb_description: str, documents: list[str], use_web: bool) -> str:
+    if not kb_name:
+        return ""
+    docs = "\n".join(f"  - {d}" for d in documents[:40])
+    more = f"\n  - … and {len(documents) - 40} more" if len(documents) > 40 else ""
+    web_line = (
+        "Subagents ALSO have web_search and fetch_url. Decide per subtask: internal/proprietary facts → knowledge "
+        "base; external, public or recent facts → web; many subtasks benefit from both (e.g. compare internal data "
+        "against public benchmarks)."
+        if use_web else
+        "WEB SEARCH IS DISABLED for this run. Subagents can ONLY search the knowledge base, so scope every brief to "
+        "what the documents can answer and ask subagents to report clearly when the documents do not cover something."
+    )
+    return f"""
+<knowledge_base>
+The user attached a private knowledge base as context: "{kb_name}"{f" — {kb_description}" if kb_description else ""}.
+Documents ({len(documents)}):
+{docs}{more}
+Subagents have a `search_knowledge_base` tool for keyword retrieval over these documents. {web_line}
+In each brief's tool_guidance, say explicitly whether to use the knowledge base, the web, or both, and suggest
+specific keywords / document names to search for. Treat the knowledge base as the authoritative source for
+anything about the user's own organisation, products or data.
+</knowledge_base>
+"""
+
+
+def subagent_knowledge_section(kb_name: str | None, use_web: bool) -> str:
+    if not kb_name:
+        return ""
+    extra = (
+        "Use it for internal / proprietary context; use the web for public or recent external facts."
+        if use_web else
+        "Web search is disabled — rely only on the knowledge base and say clearly what it does not cover."
+    )
+    return f"""
+<knowledge_base>
+You can search the user's private knowledge base "{kb_name}" with `search_knowledge_base`. It uses keyword
+matching, so query with specific terms, names and numbers, and try synonyms if results are weak. Knowledge-base
+passages are citable sources (S#) just like web pages and are authoritative for the user's own information.
+{extra}
+</knowledge_base>
+"""
+
+
 SYNTHESIS_SYSTEM = """You are the Lead Researcher writing the final research report. Today's date is {today}.
 You are given your saved research plan and the condensed findings from all subagents (each finding lists source ids).
 
@@ -305,6 +376,12 @@ question and the evidence/sources provided. Score each criterion from 0.0 to 1.0
 - completeness: are all aspects of the question covered?
 - source_quality: were primary, authoritative sources used over low-quality secondary sources?
 - tool_efficiency: were tools used a reasonable number of times given the query complexity?
+If a REFERENCE ANSWER is provided, also score reference_match (0.0-1.0): does the report reach the same
+conclusions and key facts as the reference? (It may contain more detail; penalise contradictions and omissions.)
+If REQUIRED FACTS are provided, decide for EACH whether the report clearly states it (semantic match, not exact
+wording) and return them in "facts" as {"<fact text exactly as given>": true|false}.
+"pass" means a demanding human expert would accept this report as a correct, well-sourced answer.
 Return ONLY JSON: {"factual_accuracy": x, "citation_accuracy": x, "completeness": x, "source_quality": x,
-"tool_efficiency": x, "overall": x, "pass": true|false, "notes": "2-4 sentences of justification"}.
+"tool_efficiency": x, "reference_match": x|null, "facts": {...}, "overall": x, "pass": true|false,
+"notes": "2-4 sentences of justification"}.
 """

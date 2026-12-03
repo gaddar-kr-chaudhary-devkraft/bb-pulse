@@ -5,14 +5,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.controllers import research_controller
+from app.controllers import eval_controller, kb_controller, research_controller
 from app.core.config import get_settings
+from app.services.evals.eval_service import get_eval_service
 from app.services.research_service import get_research_service
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     get_research_service().recover_interrupted()
+    get_eval_service().recover_interrupted()
     yield
 
 
@@ -31,6 +33,8 @@ def create_app() -> FastAPI:
         return {"ok": True}
 
     app.include_router(research_controller.router)
+    app.include_router(kb_controller.router)
+    app.include_router(eval_controller.router)
 
     # Serve the built frontend (fe/dist) from the same origin when present.
     if s.fe_dist_dir.exists():

@@ -36,6 +36,7 @@ class RunSummaryView(BaseModel):
     subagents: int
     tokens_total: int
     created_at: float
+    origin: str = "user"
 
 
 class RunDetailView(BaseModel):
@@ -48,6 +49,11 @@ class RunDetailView(BaseModel):
     lead_model: str
     worker_model: str
     search_provider: str
+    knowledge_base_id: Optional[str]
+    knowledge_base_name: Optional[str]
+    use_web: bool
+    origin: str
+    eval_run_id: Optional[str]
     created_at: float
     started_at: Optional[float]
     ended_at: Optional[float]
@@ -98,7 +104,7 @@ def summary(run: Run) -> RunSummaryView:
     return RunSummaryView(
         id=run.id, query=run.query, status=run.status.value, query_type=run.query_type,
         effort=run.effort.value, subagents=len(run.subagents),
-        tokens_total=run.tokens_in + run.tokens_out, created_at=run.created_at,
+        tokens_total=run.tokens_in + run.tokens_out, created_at=run.created_at, origin=run.origin,
     )
 
 
@@ -107,6 +113,8 @@ def detail(run: Run) -> RunDetailView:
         id=run.id, query=run.query, status=run.status.value, phase=run.phase.value,
         effort=run.effort.value, query_type=run.query_type,
         lead_model=run.lead_model, worker_model=run.worker_model, search_provider=run.search_provider,
+        knowledge_base_id=run.knowledge_base_id, knowledge_base_name=run.knowledge_base_name, use_web=run.use_web,
+        origin=run.origin, eval_run_id=run.eval_run_id,
         created_at=run.created_at, started_at=run.started_at, ended_at=run.ended_at,
         plan=run.plan, subagents=run.subagents, sources=run.sources,
         report_ready=bool(run.report), error=run.error, evaluation=run.evaluation,

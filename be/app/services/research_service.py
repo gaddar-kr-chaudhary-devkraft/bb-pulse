@@ -14,6 +14,7 @@ from app.services.agents.citation_agent import CitationAgent
 from app.services.agents.judge import evaluate
 from app.services.agents.lead_agent import LeadAgent
 from app.services.event_bus import EventBus, event_bus
+from app.services.kb.kb_service import get_kb_service
 from app.services.run_context import RunContext
 
 
@@ -44,16 +45,43 @@ class ResearchService:
         return bool(t and not t.done())
 
     # ---- commands ---------------------------------------------------------
-    def start(self, query: str, effort: Effort) -> Run:
+    def start(self, query: str, effort: Effort, knowledge_base_id: Optional[str] = None, use_web: bool = True,
+              origin: str = "user", eval_run_id: Optional[str] = None) -> Run:
         s = get_settings()
+        kb = None
+        if knowledge_base_id:
+            kb = get_kb_service().get(knowledge_base_id)
+            if not kb:
+                raise KeyError(knowledge_base_id)
+            if not kb.documents:
+                raise ValueError("knowledge base has no documents yet")
         run = Run(
             id=make_run_id(query), query=query.strip(), effort=effort,
-            lead_model=s.lead_model, worker_model=s.worker_model, search_provider=s.search_provider,
+            lead_model=s.lead_model, worker_model=s.worker_model,
+            search_provider=s.search_provider if (use_web or not kb) else "off",
+            knowledge_base_id=kb.id if kb else None,
+            knowledge_base_name=kb.name if kb else None,
+            use_web=use_web or not kb,
+            origin=origin,
+            eval_run_id=eval_run_id,
             created_at=time.time(),
         )
         self.repo.save_run(run)
         self._tasks[run.id] = asyncio.create_task(self._execute(run))
         return run
+
+    async def wait(self, run_id: str) -> Optional[Run]:
+        """Await a run's completion (used by the eval runner)."""
+        task = self._tasks.get(run_id)
+        if task:
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                if task.cancelled():
+                    pass
+                else:
+                    raise
+        return self.repo.get_run(run_id)
 
     def cancel(self, run_id: str) -> bool:
         t = self._tasks.get(run_id)
@@ -86,7 +114,9 @@ class ResearchService:
         ctx = RunContext(run, self.repo, self.bus)
         run.status = RunStatus.running
         run.started_at = time.time()
-        ctx.emit("run_start", "", f"run_id={run.id} query={run.query}", effort=run.effort.value)
+        ctx.emit("run_start", "", f"run_id={run.id} query={run.query}"
+                 + (f" kb={run.knowledge_base_name} web={run.use_web}" if run.knowledge_base_id else ""),
+                 effort=run.effort.value, knowledge_base=run.knowledge_base_id, use_web=run.use_web)
         try:
             ctx.set_phase(Phase.plan)
             lead = LeadAgent(ctx)
