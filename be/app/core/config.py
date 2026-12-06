@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     fetch_max_chars: int = 7000
 
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # Optional regex for extra origins, e.g. Vercel preview URLs: https://.*\.vercel\.app
+    cors_origin_regex: str | None = None
 
     @property
     def openai_base_url(self) -> str:

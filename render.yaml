@@ -1,0 +1,39 @@
+# Render Blueprint for the FastAPI backend (be/).
+# Render dashboard -> New -> Blueprint -> pick this repo.
+services:
+  - type: web
+    name: bb-pulse-api
+    runtime: python
+    rootDir: be
+    plan: starter            # a persistent disk needs a paid plan; see DEPLOYMENT.md
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: bb-pulse-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DATA_DIR
+        value: /var/data
+      - key: AZURE_OPENAI_ENDPOINT
+        sync: false          # secret: set in the dashboard
+      - key: AZURE_OPENAI_API_KEY
+        sync: false          # secret: set in the dashboard
+      - key: LEAD_MODEL
+        value: gpt-5.5
+      - key: WORKER_MODEL
+        value: gpt-5.2
+      - key: CITATION_MODEL
+        value: gpt-5.2
+      - key: SEARCH_MODEL
+        value: gpt-5.2
+      - key: SEARCH_PROVIDER
+        value: azure
+      - key: CORS_ORIGINS
+        sync: false          # e.g. https://bb-pulse.vercel.app
+      - key: CORS_ORIGIN_REGEX
+        value: https://bb-pulse(-[a-z0-9-]+)?\.vercel\.app   # this project's prod + preview URLs only

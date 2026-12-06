@@ -7,6 +7,7 @@ import { Icon, ToolBadge } from "../components/Icons";
 import { LiveFeed } from "../components/LiveFeed";
 
 const VISIBLE_CALLS = 5;
+const VISIBLE_SOURCES = 4;
 
 export function Orchestration({ run, events }: { run: RunDetail; events: TraceEvent[] }) {
   const batches = Array.from(new Set(run.subagents.map((s) => s.batch))).sort();
@@ -103,8 +104,19 @@ function AgentCard({ s, runStart, sources }: { s: Subagent; runStart: number | n
   const errors = s.tool_calls.filter((c) => c.status === "error").length;
   const dur =
     s.started_t != null ? (s.ended_t ?? (runStart ? Date.now() / 1000 - runStart : s.started_t)) - s.started_t : null;
+  const mine = useMemo(
+    () => [...sources.values()].filter((src) => src.found_by.includes(`sub:${s.task_id}`) || src.found_by.includes(s.task_id)),
+    [sources, s.task_id],
+  );
+  // Pages the agent actually read come first, then cited ones.
+  const agentSources = useMemo(
+    () => [...mine].sort((a, b) => Number(b.read_in_full) - Number(a.read_in_full) || Number(b.cited) - Number(a.cited)),
+    [mine],
+  );
+  const shownSources = expanded ? agentSources : agentSources.slice(0, VISIBLE_SOURCES);
   const hasMore =
-    hidden > 0 || s.findings.length > 0 || s.gaps.length > 0 || !!s.summary || s.objective.length > 120 || !!s.output_format;
+    hidden > 0 ||
+    agentSources.length > VISIBLE_SOURCES || s.findings.length > 0 || s.gaps.length > 0 || !!s.summary || s.objective.length > 120 || !!s.output_format;
 
   return (
     <article
@@ -176,7 +188,13 @@ function AgentCard({ s, runStart, sources }: { s: Subagent; runStart: number | n
           <div key={c.id} className={`call ${c.status === "error" ? "is-error" : ""}`} title={c.error ?? c.label}>
             <ToolBadge kind={c.kind} error={c.status === "error"} />
             <span className="call-label">
-              {c.kind === "fetch" ? (expanded ? c.label : shortUrl(c.label)) : c.label}
+              {c.kind === "fetch" && /^https?:\/\//i.test(c.label) ? (
+                <a className="call-link" href={c.label} target="_blank" rel="noreferrer" title={`Open ${c.label}`}>
+                  {expanded ? c.label : shortUrl(c.label)}
+                </a>
+              ) : (
+                c.label
+              )}
               {expanded && c.error && <span className="call-error">{c.error}</span>}
             </span>
             <span className="call-time">
@@ -194,6 +212,46 @@ function AgentCard({ s, runStart, sources }: { s: Subagent; runStart: number | n
       {(s.summary || s.error) && (
         <div className="agent-summary">
           {expanded && s.summary ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{s.summary}</ReactMarkdown> : s.summary || s.error}
+        </div>
+      )}
+
+      {agentSources.length > 0 && (
+        <div className="agent-section">
+          <div className="section-title">
+            <Icon name="link" size={12} /> Sources · {agentSources.length}
+          </div>
+          <ul className="agent-sources">
+            {shownSources.map((src) => (
+              <li key={src.id}>
+                <a href={src.url} target="_blank" rel="noreferrer" title={src.title ? `${src.title}\n${src.url}` : src.url}>
+                  <img
+                    className="as-fav"
+                    src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(src.domain)}&sz=32`}
+                    alt=""
+                    loading="lazy"
+                    onError={(e) => (e.currentTarget.style.visibility = "hidden")}
+                  />
+                  <span className="as-text">
+                    <span className="as-title">{src.title || shortUrl(src.url)}</span>
+                    <span className="as-domain">{src.domain}</span>
+                  </span>
+                  <span className="as-tags">
+                    {src.read_in_full && <span className="as-tag read" title="Page was opened and read in full">read</span>}
+                    {src.cited && (
+                      <span className="as-tag cited" title="Cited in the final report">
+                        [{src.citation_number ?? "✓"}]
+                      </span>
+                    )}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          {!expanded && agentSources.length > VISIBLE_SOURCES && (
+            <button className="calls-more as-more" onClick={() => setExpanded(true)}>
+              + {agentSources.length - VISIBLE_SOURCES} more source{agentSources.length - VISIBLE_SOURCES === 1 ? "" : "s"}
+            </button>
+          )}
         </div>
       )}
 
@@ -239,6 +297,9 @@ function AgentCard({ s, runStart, sources }: { s: Subagent; runStart: number | n
       <footer className="agent-foot">
         <span title="Findings">
           <Icon name="sparkles" size={13} /> <b>{s.findings.length}</b>
+        </span>
+        <span title="Sources found">
+          <Icon name="link" size={13} /> <b>{agentSources.length}</b>
         </span>
         <span title="Tokens">
           <Icon name="coins" size={13} /> {fmtTokens(s.tokens_in + s.tokens_out)}

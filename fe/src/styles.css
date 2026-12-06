@@ -410,6 +410,25 @@ kbd { font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border-radi
 .src-ref { font-family: var(--mono); font-size: 10.5px; color: var(--accent-ink); background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; margin-right: 3px; text-decoration: none; white-space: nowrap; }
 .src-ref:hover { text-decoration: underline; }
 
+.call-link { color: inherit; text-decoration: none; }
+.call-link:hover { color: var(--accent-ink); text-decoration: underline; }
+.section-title:has(svg) { display: flex; align-items: center; gap: 5px; }
+.agent-sources { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.agent-sources li { min-width: 0; }
+.agent-sources a { display: flex; align-items: center; gap: 8px; padding: 5px 7px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface-2, transparent); text-decoration: none; color: var(--text-2); transition: border-color .15s, background .15s; }
+.agent-sources a:hover { border-color: var(--accent); background: var(--accent-soft); }
+.agent-sources a:hover .as-title { color: var(--accent-ink); text-decoration: underline; }
+.as-fav { width: 14px; height: 14px; flex: none; border-radius: 3px; }
+.as-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.as-title { font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.as-domain { font-size: 10.5px; color: var(--muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent.expanded .as-title { white-space: normal; overflow-wrap: anywhere; }
+.as-tags { display: flex; gap: 4px; flex: none; }
+.as-tag { font-size: 9.5px; font-weight: 700; padding: 1px 5px; border-radius: 4px; text-transform: uppercase; letter-spacing: .03em; }
+.as-tag.read { background: rgba(16, 185, 129, 0.13); color: var(--green); }
+.as-tag.cited { background: var(--accent-soft); color: var(--accent-ink); font-family: var(--mono); }
+.as-more { padding-left: 2px; }
+
 .agent-foot { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
 .agent-foot > span { display: inline-flex; align-items: center; gap: 5px; }
 .agent-foot b { color: var(--text); }
