@@ -24,8 +24,14 @@ export interface Subagent {
   output_format: string;
   tool_guidance: string;
   boundaries: string;
+  wiki_pages?: string[];
+  wiki_context?: string[];
   batch: number;
   max_tool_calls: number;
+  budget_used?: number | null;
+  refunded?: number;
+  free_repeats?: number;
+  blocked_site_searches?: number;
   status: "queued" | "running" | "done" | "budget_reached" | "failed";
   tool_calls: ToolCallRecord[];
   summary: string;

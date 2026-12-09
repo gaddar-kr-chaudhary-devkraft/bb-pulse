@@ -116,6 +116,47 @@ class KBService:
             for i, score in index.search(query, k)
         ]
 
+    def context_for(self, kb_id: str, query: str, pages: list[str], per_page: int = 2, extra: int = 3,
+                    max_passages: int = 8) -> tuple[list[KBHit], list[str]]:
+        """Passages to hand a subagent up front: the best-matching passages of the wiki pages the lead chose,
+        plus the best matches across the whole KB. Returns (hits, names of matched pages)."""
+        kb = self.repo.get(kb_id)
+        if not kb:
+            raise KeyError(kb_id)
+        index, refs = self._get_index(kb)
+
+        def norm(x: str) -> str:
+            return re.sub(r"\s+", " ", re.sub(r"\(.*?chars\)", "", x)).strip().lower()
+
+        names = {d.id: d.name for d in kb.documents}
+        chosen: list[str] = []
+        for p in pages:
+            n = norm(p)
+            if not n:
+                continue
+            hit = next((i for i, nm in names.items() if norm(nm) == n), None) or next(
+                (i for i, nm in names.items() if n in norm(nm) or norm(nm) in n), None)
+            if hit and hit not in chosen:
+                chosen.append(hit)
+
+        ranked = index.search(query, len(refs))
+        picked: list[int] = []
+        for doc_id in chosen:
+            mine = [i for i, _ in ranked if refs[i][0] == doc_id][:per_page]
+            if not mine:  # nothing matched the objective: start of the page (summary/overview)
+                mine = [i for i, r in enumerate(refs) if r[0] == doc_id][:1]
+            picked += [i for i in mine if i not in picked]
+        for i, _ in ranked:
+            if len(picked) >= max_passages or extra <= 0:
+                break
+            if i not in picked:
+                picked.append(i)
+                extra -= 1
+        score = dict(ranked)
+        hits = [KBHit(doc_id=refs[i][0], doc_name=refs[i][1], chunk_index=refs[i][2], chunk_total=refs[i][3],
+                      score=round(score.get(i, 0.0), 3), text=refs[i][4]) for i in picked[:max_passages]]
+        return hits, [names[d] for d in chosen]
+
     @staticmethod
     def chunk_url(kb_id: str, doc_id: str, index: int) -> str:
         return f"/api/kb/{kb_id}/documents/{doc_id}/chunks/{index}"

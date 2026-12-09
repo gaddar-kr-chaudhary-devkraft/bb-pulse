@@ -28,8 +28,8 @@ interface Props {
 const EFFORTS: { value: Effort; label: string; hint: string }[] = [
   { value: "auto", label: "Auto", hint: "Lead agent scales effort to the question" },
   { value: "low", label: "Low", hint: "1 subagent · up to 8 tool calls" },
-  { value: "medium", label: "Med", hint: "Up to 4 subagents · 2 batches" },
-  { value: "high", label: "High", hint: "Up to 8 subagents · 3 batches" },
+  { value: "medium", label: "Med", hint: "Up to 4 subagents · 16 tool calls each · 2 batches" },
+  { value: "high", label: "High", hint: "Deep research · up to 8 subagents · 30 tool calls each · 3 batches" },
 ];
 
 const BUCKETS = ["Today", "Yesterday", "This week", "Earlier"] as const;

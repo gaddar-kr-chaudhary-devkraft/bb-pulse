@@ -30,10 +30,11 @@ class Settings(BaseSettings):
 
     # Guardrails against runaway behaviour
     max_parallel_subagents: int = 5      # "3-5 subagents in parallel"
-    max_lead_turns: int = 14
-    max_subagent_turns: int = 24
-    llm_timeout_s: float = 240.0
-    fetch_max_chars: int = 7000
+    max_lead_turns: int = 20
+    max_subagent_turns: int = 40          # LLM turns per subagent (budgeted calls are capped separately)
+    llm_timeout_s: float = 600.0          # high reasoning effort can think for several minutes
+    fetch_timeout_s: float = 30.0
+    fetch_max_chars: int = 7000           # fallback; effort profiles set page_chars
 
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     # Optional regex for extra origins, e.g. Vercel preview URLs: https://.*\.vercel\.app

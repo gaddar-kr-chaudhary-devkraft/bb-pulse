@@ -13,7 +13,8 @@ from app.services.run_context import RunContext
 
 from app.services.kb.kb_service import get_kb_service
 
-from .prompts import CATEGORIES, EFFORT_PROFILES, LEAD_SYSTEM, LEAD_TOOLS, SYNTHESIS_SYSTEM, lead_knowledge_section, today
+from .prompts import (CATEGORIES, EFFORT_PROFILES, LEAD_SYSTEM, LEAD_TOOLS, SYNTHESIS_SYSTEM, lead_knowledge_section,
+                      report_window_rules, run_date, today, window_rules)
 from .subagent import Subagent
 
 
@@ -35,19 +36,20 @@ class LeadAgent:
         self.ctx.emit("agent_start", self.agent,
                       f"role=lead model={self.settings.lead_model} effort={run.effort.value}", role="lead")
         system = LEAD_SYSTEM.format(
-            today=today(), effort_guidance=p["guidance"], max_subagents=p["max_subagents"],
+            today=today(run_date(run)), effort_guidance=p["guidance"], max_subagents=p["max_subagents"],
             max_batches=p["max_batches"], max_tool_calls=p["max_tool_calls"],
             knowledge_section=self._knowledge_section(),
         )
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system},
-            {"role": "user", "content": f"User research question:\n\n{run.query}\n\nEffort setting: {run.effort.value}."},
+            {"role": "user", "content": f"User research question:\n\n{run.query}\n\nEffort setting: {run.effort.value}."
+                                        f"{window_rules(run.query, run_date(run))}"},
         ]
         done = False
         for turn in range(self.settings.max_lead_turns):
             msg = await llm.chat(
                 self.ctx, self.agent, self.settings.lead_model, messages,
-                tools=LEAD_TOOLS, reasoning_effort=p["lead_reasoning"], max_completion_tokens=16000,
+                tools=LEAD_TOOLS, reasoning_effort=p["lead_reasoning"], max_completion_tokens=32000 if p["lead_reasoning"] == "high" else 20000,
             )
             if msg.content:
                 self.ctx.emit("thought", self.agent, msg.content[:1500])
@@ -133,10 +135,14 @@ class LeadAgent:
         run, p = self.ctx.run, self.profile
         if run.phase != Phase.research:
             self.ctx.set_phase(Phase.research)
-        dropped = max(0, len(briefs) - p["max_subagents"])
-        briefs = briefs[: p["max_subagents"]]
         run.batches += 1
         batch_no = run.batches
+        # Follow-up batches only close gaps: at most half the subagents and half the per-agent budget.
+        follow_up = batch_no > 1
+        max_agents = max(1, p["max_subagents"] // 2) if follow_up else p["max_subagents"]
+        max_calls = max(3, p["max_tool_calls"] // 2) if follow_up else p["max_tool_calls"]
+        dropped = max(0, len(briefs) - max_agents)
+        briefs = briefs[:max_agents]
 
         states: list[SubagentState] = []
         existing = {s.task_id for s in run.subagents}
@@ -154,8 +160,9 @@ class LeadAgent:
                 output_format=str(b.get("output_format", "")),
                 tool_guidance=str(b.get("tool_guidance", "")),
                 boundaries=str(b.get("boundaries", "")),
+                wiki_pages=[str(p) for p in (b.get("wiki_pages") or []) if str(p).strip()][:4] if run.knowledge_base_id else [],
                 batch=batch_no,
-                max_tool_calls=max(2, min(int(b.get("max_tool_calls", 10) or 10), p["max_tool_calls"])),
+                max_tool_calls=max(2, min(int(b.get("max_tool_calls", 10) or 10), max_calls)),
             )
             run.subagents.append(st)
             states.append(st)
@@ -177,7 +184,7 @@ class LeadAgent:
         # Condensed results back to the lead (full outputs live in artifacts/).
         parts = []
         if dropped:
-            parts.append(f"NOTE: {dropped} brief(s) dropped — max {p['max_subagents']} subagents per batch.")
+            parts.append(f"NOTE: {dropped} brief(s) dropped — max {max_agents} subagents in this batch.")
         for st in states:
             fl = "\n".join(f"  - ({f.confidence}) {f.claim} [{', '.join(f.source_ids) or 'no source'}]"
                            for f in st.findings[:15])
@@ -214,10 +221,13 @@ class LeadAgent:
         msg = await llm.chat(
             self.ctx, self.agent, self.settings.lead_model,
             [
-                {"role": "system", "content": SYNTHESIS_SYSTEM.format(today=today())},
+                {"role": "system", "content": SYNTHESIS_SYSTEM.format(today=today(run_date(self.ctx.run)))
+                                              + window_rules(self.ctx.run.query, run_date(self.ctx.run))
+                                              + report_window_rules(self.ctx.run.query, run_date(self.ctx.run))},
                 {"role": "user", "content": f"User question:\n{self.ctx.run.query}\n\nEvidence:\n{self.evidence_block()}"},
             ],
-            reasoning_effort="medium", max_completion_tokens=24000,
+            reasoning_effort=self.profile.get("synthesis_reasoning", "medium"),
+            max_completion_tokens=48000 if self.profile.get("synthesis_reasoning") == "high" else 32000,
         )
         report = (msg.content or "").strip()
         self.ctx.emit("synthesis_end", self.agent, f"draft report · {len(report)} chars")

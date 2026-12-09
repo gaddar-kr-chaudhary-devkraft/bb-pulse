@@ -8,7 +8,7 @@ from app.core.config import get_settings
 from app.models.schemas import Phase
 from app.services.run_context import RunContext
 
-from .prompts import CITATION_SYSTEM
+from .prompts import CITATION_SYSTEM, report_window_rules, run_date
 
 _MARKER = re.compile(r"\[(S\d+(?:\s*[,;]\s*S\d+)*)\]")
 
@@ -38,7 +38,7 @@ class CitationAgent:
             msg = await llm.chat(
                 ctx, self.agent, s.citation_model,
                 [
-                    {"role": "system", "content": CITATION_SYSTEM},
+                    {"role": "system", "content": CITATION_SYSTEM + report_window_rules(self.ctx.run.query, run_date(self.ctx.run))},
                     {"role": "user", "content": f"REPORT:\n{draft}\n\nFINDINGS (claim [source ids]):\n{self._findings()}"
                                                 f"\n\nSOURCE CATALOGUE (id | domain | title | snippet):\n{self._catalogue()}"},
                 ],
