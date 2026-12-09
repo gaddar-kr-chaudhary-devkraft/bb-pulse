@@ -27,6 +27,11 @@ class RunContext:
         self.bus = bus
         self._seq = run.event_count
         self._url_index: dict[str, Source] = {normalize_url(s.url): s for s in run.sources}
+        # Run-wide memo of tool outputs so repeated searches/fetches (by any subagent) are free.
+        self.tool_cache: dict[tuple[str, str], str] = {}
+        self.failed_hosts: dict[str, int] = {}
+        # (tool name, query tokens, cache key, query) of every successful search, for near-duplicate detection.
+        self.search_index: list[tuple[str, frozenset[str], tuple[str, str], str]] = []
         self._last_save = 0.0
 
     # ---- time -------------------------------------------------------------

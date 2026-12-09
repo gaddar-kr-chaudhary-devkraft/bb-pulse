@@ -9,20 +9,21 @@ import { Welcome } from "./components/Welcome";
 import { KnowledgeBaseModal } from "./components/KnowledgeBaseModal";
 import { Icon } from "./components/Icons";
 import { Orchestration } from "./tabs/Orchestration";
+import { LiveView } from "./tabs/LiveView";
 import { Report } from "./tabs/Report";
 import { Timeline } from "./tabs/Timeline";
 import { Sources } from "./tabs/Sources";
 import { Trace } from "./tabs/Trace";
 import { EvalsPage, type EvalRoute } from "./evals/EvalsPage";
 
-type Tab = "orchestration" | "report" | "timeline" | "sources" | "trace";
+type Tab = "live" | "orchestration" | "report" | "timeline" | "sources" | "trace";
 interface Toast {
   id: number;
   msg: string;
   kind: "ok" | "err";
 }
 
-const TABS: Tab[] = ["orchestration", "report", "timeline", "sources", "trace"];
+const TABS: Tab[] = ["live", "orchestration", "report", "timeline", "sources", "trace"];
 
 type Route = { kind: "run"; id: string | null; tab: Tab } | { kind: "evals"; ev: EvalRoute };
 
@@ -224,6 +225,9 @@ export default function App() {
               <Stepper run={run} />
               <StatCards run={run} />
               <nav className="tabs" role="tablist">
+                <TabBtn id="live" icon="activity" cur={tab} set={setTab}>
+                  Live view {run.status === "running" && <span className="pill pill-live">live</span>}
+                </TabBtn>
                 <TabBtn id="orchestration" icon="layers" cur={tab} set={setTab}>
                   Orchestration
                 </TabBtn>
@@ -241,6 +245,7 @@ export default function App() {
                 </TabBtn>
               </nav>
               <section className="tab-body" key={tab}>
+                {tab === "live" && <LiveView run={run} events={events} />}
                 {tab === "orchestration" && <Orchestration run={run} events={events} />}
                 {tab === "report" && <Report run={run} onEvaluated={setRun} toast={toast} />}
                 {tab === "timeline" && <Timeline run={run} events={events} />}

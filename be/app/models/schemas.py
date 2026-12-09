@@ -68,8 +68,14 @@ class SubagentState(BaseModel):
     output_format: str = ""
     tool_guidance: str = ""
     boundaries: str = ""
+    wiki_pages: list[str] = Field(default_factory=list)      # pages the lead assigned as context
+    wiki_context: list[str] = Field(default_factory=list)    # source ids of the passages handed over up front
     batch: int = 1
     max_tool_calls: int = 10
+    budget_used: Optional[int] = None    # calls charged to the budget (failed fetches can be refunded)
+    refunded: int = 0                    # failed calls given back to the budget
+    free_repeats: int = 0                # repeated / reworded searches answered from earlier results, not charged
+    blocked_site_searches: int = 0       # site:X searches refused after the per-site limit, not charged
     status: Literal["queued", "running", "done", "budget_reached", "failed"] = "queued"
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
     summary: str = ""

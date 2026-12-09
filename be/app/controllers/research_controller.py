@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -111,6 +112,61 @@ async def stream_events(run_id: str, request: Request, after: int = 0,
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.get("/runs/{run_id}/subagents/{task_id}/context")
+def get_subagent_context(run_id: str, task_id: str, svc: ResearchService = Depends(get_research_service)):
+    """The exact messages a subagent's model saw: system prompt, its tool calls and every tool result."""
+    _get_or_404(svc, run_id)
+    if "/" in task_id or ".." in task_id:
+        raise HTTPException(400, "bad task id")
+    data = svc.repo.load_json(run_id, f"context/{task_id}.json")
+    if data is None:
+        data = _reconstruct_context(_get_or_404(svc, run_id), task_id)
+    return data
+
+
+def _reconstruct_context(run, task_id: str) -> dict:
+    """Older runs didn't save the transcript. Rebuild what we can: the brief, the tool calls,
+    and the sources (wiki passages, search hits, pages) this subagent received, with stored excerpts."""
+    st = next((s for s in run.subagents if s.task_id == task_id), None)
+    if st is None:
+        raise HTTPException(404, "subagent not found")
+    agent = f"sub:{task_id}"
+    mine = [src for src in run.sources if agent in src.found_by or task_id in src.found_by]
+    kb = [x for x in mine if (x.domain or "").startswith("kb")]
+    pages = [x for x in mine if x.read_in_full and x not in kb]
+    web = [x for x in mine if x not in kb and x not in pages]
+    tool = {"kb": "search_knowledge_base", "search": "web_search", "fetch": "fetch_url"}
+    calls = [{"id": f"c{i}", "type": "function",
+              "function": {"name": tool.get(c.kind, c.kind),
+                           "arguments": json.dumps({"url" if c.kind == "fetch" else "query": c.label})}}
+             for i, c in enumerate(st.tool_calls)]
+
+    def listing(rows, head: str) -> str:
+        return head + "\n\n" + "\n\n---\n\n".join(
+            f"[{x.id}] {x.title or x.url}\n{x.url}\n{x.snippet or '(no excerpt stored)'}" for x in rows)
+
+    messages = [{"role": "system", "content": (
+        "Reconstructed view: this run started before full context recording, so the exact prompt and full tool "
+        "outputs were not saved. Below are the subagent's brief, its tool calls, and the sources it received "
+        "(first ~500 characters of each). Start a new run to see the complete context.\n\n"
+        f"Objective: {st.objective}\n\nOutput format: {st.output_format}\n\nTool guidance: {st.tool_guidance}\n\n"
+        f"Boundaries: {st.boundaries}")}]
+    if calls:
+        messages.append({"role": "assistant", "content": "", "tool_calls": calls})
+    for kind, rows, head in (("kb", kb, f"Wiki / knowledge-base passages received ({len(kb)}):"),
+                             ("search", web, f"Web search results received ({len(web)}):"),
+                             ("fetch", pages, f"Pages read in full ({len(pages)}):")):
+        if rows:
+            cid = f"r-{kind}"
+            messages.append({"role": "assistant", "content": "", "tool_calls": [
+                {"id": cid, "type": "function", "function": {"name": tool[kind], "arguments": "{}"}}]})
+            messages.append({"role": "tool", "tool_call_id": cid, "content": listing(rows, head)})
+    if st.summary:
+        messages.append({"role": "assistant", "content": f"Final summary:\n{st.summary}"})
+    return {"task_id": task_id, "model": "", "status": st.status, "final": True, "reconstructed": True,
+            "used": len(st.tool_calls), "max_tool_calls": st.max_tool_calls, "tools": [], "messages": messages}
 
 
 @router.post("/runs/{run_id}/cancel")

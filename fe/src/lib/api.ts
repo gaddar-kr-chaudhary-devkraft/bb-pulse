@@ -43,6 +43,8 @@ export const api = {
   cancelRun: (id: string) => req<{ cancelled: boolean }>(`/api/runs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
   evaluate: (id: string) => req<RunDetail>(`/api/runs/${encodeURIComponent(id)}/evaluate`, { method: "POST" }),
   deleteRun: (id: string) => req<{ deleted: boolean }>(`/api/runs/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  getSubagentContext: (id: string, taskId: string) =>
+    req<SubagentContext>(`/api/runs/${encodeURIComponent(id)}/subagents/${encodeURIComponent(taskId)}/context`),
   streamUrl: (id: string, after: number) => `${BASE}/api/runs/${encodeURIComponent(id)}/stream?after=${after}`,
 };
 
@@ -111,3 +113,22 @@ export const evalApi = {
   cancel: (id: string) => req<{ cancelled: boolean }>(evPath(`/runs/${enc(id)}/cancel`), { method: "POST" }),
   deleteRun: (id: string) => req<{ deleted: boolean }>(evPath(`/runs/${enc(id)}`), { method: "DELETE" }),
 };
+
+export interface ContextMessage {
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  tool_call_id?: string;
+  tool_calls?: { id: string; type: string; function: { name: string; arguments: string } }[];
+}
+
+export interface SubagentContext {
+  task_id: string;
+  model: string;
+  status: string;
+  final: boolean;
+  reconstructed?: boolean;
+  used: number;
+  max_tool_calls: number;
+  tools: string[];
+  messages: ContextMessage[];
+}
